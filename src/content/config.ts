@@ -19,6 +19,7 @@ const posts = defineCollection({
       description: z.string(),
       canonicalURL: z.string().optional(),
       maxDepthTOC: z.number().optional(),
+      wide: z.boolean().optional(),
     }),
 });
 

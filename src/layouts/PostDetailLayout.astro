@@ -24,7 +24,7 @@ export async function getStaticPaths() {
 
 const { post } = Astro.props;
 
-const { title, author, description, ogImage, canonicalURL, pubDatetime, tags } =
+const { title, author, description, ogImage, canonicalURL, pubDatetime, tags, wide = false } =
   post.data;
 
 const { Content, headings } = await post.render();
@@ -55,11 +55,18 @@ const ogUrl = new URL(ogImageUrl ?? `/posts/${post.slug}.png`, Astro.url.origin)
 					</Hero>
 				</div>
 			</header>
-			<main class="wrapper">
+			<main class={`wrapper post-main ${wide ? 'post-main-wide' : ''}`} data-default-width={wide ? 'wide' : 'normal'}>
+        <div class="width-toolbar">
+          <div class="width-toggle" role="group" aria-label="页面宽度切换">
+            <button type="button" data-width="normal" class={wide ? '' : 'active'}>标准</button>
+            <button type="button" data-width="wide" class={wide ? 'active' : ''}>宽屏</button>
+            <button type="button" data-width="full">全宽</button>
+          </div>
+        </div>
         <article
           id="article"
           role="article"
-          class="mx-auto max-w-3xl prose-lg dark:prose-invert prose-img:rounded-xl prose-li:list-disc prose-code:bg-gray-800 prose-code:text-[#108ee9] prose-code:px-1 prose-blockquote:border-l-2 prose-blockquote:border-l-gray-500"
+          class={`mx-auto prose prose-lg dark:prose-invert prose-img:rounded-xl prose-li:list-disc prose-code:bg-gray-800 prose-code:text-[#108ee9] prose-code:px-1 prose-blockquote:border-l-2 prose-blockquote:border-l-gray-500 ${wide ? 'article-wide' : 'article-normal'}`}
         >
           <Content />
           <Comments client:only="react" />
@@ -70,7 +77,337 @@ const ogUrl = new URL(ogImageUrl ?? `/posts/${post.slug}.png`, Astro.url.origin)
 		</div>
 		<ContactCTA />
 	</div>
+
+  <div id="img-lightbox" class="img-lightbox" aria-hidden="true">
+    <button id="img-lightbox-close" class="img-lightbox-close" type="button" aria-label="关闭预览">&times;</button>
+    <button id="img-lightbox-prev" class="img-lightbox-nav img-lightbox-prev" type="button" aria-label="上一张">&#8249;</button>
+    <div class="img-lightbox-stage">
+      <img id="img-lightbox-img" src="" alt="" />
+      <div id="img-lightbox-caption" class="img-lightbox-caption"></div>
+    </div>
+    <button id="img-lightbox-next" class="img-lightbox-nav img-lightbox-next" type="button" aria-label="下一张">&#8250;</button>
+  </div>
 </BaseLayout>
+
+<script is:inline>
+  (function () {
+    const main = document.querySelector('.post-main');
+    const article = document.getElementById('article');
+    const buttons = document.querySelectorAll('.width-toggle button');
+
+    function setWidthMode(mode) {
+      if (!main || !article) return;
+      main.classList.remove('post-main-wide', 'post-main-full');
+      article.classList.remove('article-normal', 'article-wide', 'article-full');
+
+      if (mode === 'full') {
+        main.classList.add('post-main-full');
+        article.classList.add('article-full');
+      } else if (mode === 'wide') {
+        main.classList.add('post-main-wide');
+        article.classList.add('article-wide');
+      } else {
+        article.classList.add('article-normal');
+      }
+
+      buttons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.width === mode);
+      });
+    }
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => setWidthMode(btn.dataset.width));
+    });
+
+    // Image Lightbox
+    const lightbox = document.getElementById('img-lightbox');
+    const lbImg = document.getElementById('img-lightbox-img');
+    const lbCaption = document.getElementById('img-lightbox-caption');
+    const lbClose = document.getElementById('img-lightbox-close');
+    const lbPrev = document.getElementById('img-lightbox-prev');
+    const lbNext = document.getElementById('img-lightbox-next');
+
+    const imgs = article ? Array.from(article.querySelectorAll('img')) : [];
+    let currentIdx = -1;
+
+    function showImage(idx) {
+      if (!imgs.length || !lightbox || !lbImg) return;
+      currentIdx = (idx + imgs.length) % imgs.length;
+      const target = imgs[currentIdx];
+      lbImg.src = target.currentSrc || target.src;
+      lbImg.alt = target.alt || '';
+      lbImg.classList.remove('zoomed');
+      if (lbCaption) {
+        const label = target.alt ? `${target.alt} (${currentIdx + 1} / ${imgs.length})` : `${currentIdx + 1} / ${imgs.length}`;
+        lbCaption.textContent = `${label} · 点击图片切换原图尺寸，ESC 退出`;
+      }
+      if (lbPrev) lbPrev.style.display = imgs.length > 1 ? 'flex' : 'none';
+      if (lbNext) lbNext.style.display = imgs.length > 1 ? 'flex' : 'none';
+      lightbox.classList.add('open');
+      lightbox.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+      if (!lightbox) return;
+      lightbox.classList.remove('open');
+      lightbox.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+    }
+
+    imgs.forEach((img, idx) => {
+      img.classList.add('zoomable-img');
+      img.addEventListener('click', (e) => {
+        e.preventDefault();
+        showImage(idx);
+      });
+    });
+
+    lbImg?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      lbImg.classList.toggle('zoomed');
+    });
+
+    lbClose?.addEventListener('click', closeLightbox);
+    lbPrev?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showImage(currentIdx - 1);
+    });
+    lbNext?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showImage(currentIdx + 1);
+    });
+
+    lightbox?.addEventListener('click', (e) => {
+      if (e.target === lightbox || e.target.classList.contains('img-lightbox-stage')) {
+        closeLightbox();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!lightbox?.classList.contains('open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowLeft' && imgs.length > 1) showImage(currentIdx - 1);
+      else if (e.key === 'ArrowRight' && imgs.length > 1) showImage(currentIdx + 1);
+    });
+  })();
+</script>
+
+<style is:global>
+	.post-main.post-main-wide {
+		max-width: 92rem;
+	}
+	.post-main.post-main-full {
+		max-width: 100%;
+		padding-inline: 2rem;
+	}
+
+	.width-toolbar {
+		display: flex;
+		justify-content: flex-end;
+		margin-bottom: 1.25rem;
+	}
+
+	.width-toggle {
+		display: inline-flex;
+		gap: 0.25rem;
+		padding: 0.25rem;
+		border-radius: 0.6rem;
+		border: 1px solid var(--gray-800);
+		background: var(--gray-900);
+	}
+
+	.width-toggle button {
+		padding: 0.3rem 0.75rem;
+		border: none;
+		border-radius: 0.4rem;
+		background: transparent;
+		color: var(--gray-300);
+		font-size: 0.85rem;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.width-toggle button:hover {
+		color: var(--gray-0);
+	}
+
+	.width-toggle button.active {
+		background: var(--accent-regular);
+		color: #ffffff;
+	}
+
+	#article.article-normal {
+		max-width: 48rem;
+	}
+
+	#article.article-wide {
+		max-width: 86rem;
+	}
+
+	#article.article-full {
+		max-width: 100%;
+	}
+
+	#article.article-wide table,
+	#article.article-full table {
+		width: 100%;
+		table-layout: auto;
+		border-collapse: collapse;
+	}
+
+	#article.article-wide th,
+	#article.article-wide td,
+	#article.article-full th,
+	#article.article-full td {
+		vertical-align: middle;
+		padding: 0.85rem 0.9rem;
+	}
+
+	@media (min-width: 64rem) {
+		#article.article-wide td:nth-child(1),
+		#article.article-full td:nth-child(1) {
+			width: 14%;
+			min-width: 120px;
+		}
+
+		#article.article-wide td:nth-child(2),
+		#article.article-full td:nth-child(2) {
+			width: 34%;
+			min-width: 260px;
+			line-height: 1.85;
+		}
+
+		#article.article-wide td:nth-child(3),
+		#article.article-full td:nth-child(3) {
+			width: 52%;
+			min-width: 420px;
+		}
+	}
+
+	#article.article-wide td:nth-child(3) img,
+	#article.article-full td:nth-child(3) img {
+		width: 100%;
+		margin: 0;
+	}
+
+	#article img.zoomable-img {
+		cursor: zoom-in;
+		transition: transform 0.18s ease, box-shadow 0.18s ease;
+	}
+
+	#article img.zoomable-img:hover {
+		transform: scale(1.01);
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+	}
+
+	.img-lightbox {
+		position: fixed;
+		inset: 0;
+		z-index: 9999;
+		display: none;
+		align-items: center;
+		justify-content: center;
+		background: rgba(5, 8, 15, 0.9);
+		backdrop-filter: blur(4px);
+		padding: 1.5rem;
+	}
+
+	.img-lightbox.open {
+		display: flex;
+	}
+
+	.img-lightbox-stage {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		max-width: 96vw;
+		max-height: 94vh;
+		overflow: auto;
+	}
+
+	.img-lightbox-stage img {
+		max-width: 94vw;
+		max-height: 86vh;
+		width: auto;
+		height: auto;
+		object-fit: contain;
+		border-radius: 0.5rem;
+		box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+		cursor: zoom-in;
+		transition: transform 0.2s ease;
+	}
+
+	.img-lightbox-stage img.zoomed {
+		max-width: none;
+		max-height: none;
+		width: auto;
+		height: auto;
+		cursor: zoom-out;
+	}
+
+	.img-lightbox-caption {
+		margin-top: 0.75rem;
+		color: #e5e7eb;
+		font-size: 0.9rem;
+		text-align: center;
+	}
+
+	.img-lightbox-close {
+		position: fixed;
+		top: 1rem;
+		right: 1.25rem;
+		width: 2.5rem;
+		height: 2.5rem;
+		border: none;
+		border-radius: 9999px;
+		background: rgba(255, 255, 255, 0.14);
+		color: #ffffff;
+		font-size: 1.75rem;
+		line-height: 1;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 10001;
+	}
+
+	.img-lightbox-close:hover {
+		background: rgba(255, 255, 255, 0.28);
+	}
+
+	.img-lightbox-nav {
+		position: fixed;
+		top: 50%;
+		transform: translateY(-50%);
+		width: 2.75rem;
+		height: 2.75rem;
+		border: none;
+		border-radius: 9999px;
+		background: rgba(255, 255, 255, 0.14);
+		color: #ffffff;
+		font-size: 1.8rem;
+		line-height: 1;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 10001;
+	}
+
+	.img-lightbox-nav:hover {
+		background: rgba(255, 255, 255, 0.28);
+	}
+
+	.img-lightbox-prev {
+		left: 1rem;
+	}
+
+	.img-lightbox-next {
+		right: 1rem;
+	}
+</style>
 
 <style is="inline">
 	header {

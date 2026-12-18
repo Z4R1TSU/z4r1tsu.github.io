@@ -5,6 +5,7 @@ pubDatetime: 2026-12-18
 author: Zari Tsu
 featured: false
 draft: false
+wide: true
 tags:
   - US Stocks
   - Technical Analysis
